@@ -1,0 +1,37 @@
+<circuit version="1.1.0-SR2" rev="260411" stepSize="1000000" stepsPS="1000000" NLsteps="100000" reaStep="1000000" animate="0" >
+
+<item itemtype="MCU" CircId="mega32-1" mainComp="false" Show_id="true" Show_Val="false" Pos="148,-64" rotation="0" hflip="1" vflip="1" label="mega32-1" idLabPos="0,-20" labelrot="0" valLabPos="-16,20" valLabRot="0" Frequency="16 MHz" Program="../../../../../Desktop/dir/Project/osci/main.hex" Auto_Load="true" saveEepr="true" Logic_Symbol="false" Wdt_enabled="false" MainMcu="true" SerialMon="-1" />
+
+<item itemtype="Ssd1306" CircId="Ssd1306-2" mainComp="false" Show_id="true" Show_Val="false" Pos="-84,56" rotation="0" hflip="1" vflip="1" label="Ssd1306-2" idLabPos="-32,-60" labelrot="0" valLabPos="-16,20" valLabRot="0" Color="White" Width="128 _px" Height="64 _px" Rotate="true" Control_Code="60" Frequency="100 _kHz" />
+
+<item itemtype="Voltage Source" CircId="Voltage Source-9" mainComp="false" ShowProp="MaxValue" Show_id="false" Show_Val="true" Pos="20,-96" rotation="0" hflip="1" vflip="1" label="Voltage Source-9" idLabPos="-32,-48" labelrot="0" valLabPos="-8,30" valLabRot="0" Running="true" Value_Volt="2.31 V" MaxValue="5 V" MinValue="0 V" />
+
+<item itemtype="Fixed Voltage" CircId="Fixed Voltage-12" mainComp="false" Show_id="false" Show_Val="false" Pos="60,8" rotation="0" hflip="1" vflip="1" label="Fixed Voltage-12" idLabPos="-64,-24" labelrot="0" valLabPos="-16,8" valLabRot="0" Voltage="5 V" Out="true" />
+
+<item itemtype="Resistor" CircId="Resistor-18" mainComp="false" ShowProp="Resistance" Show_id="false" Show_Val="true" Pos="100,8" rotation="0" hflip="1" vflip="1" label="Resistor-18" idLabPos="-16,-24" labelrot="0" valLabPos="-16,6" valLabRot="0" Resistance="10 kΩ" />
+
+<item itemtype="Ground" CircId="Ground-22" mainComp="false" Show_id="false" Show_Val="false" Pos="264,56" rotation="0" hflip="1" vflip="1" label="Ground-22" idLabPos="-16,8" labelrot="0" valLabPos="-16,20" valLabRot="0" />
+
+<item itemtype="Capacitor" CircId="Capacitor-23" mainComp="false" ShowProp="Capacitance" Show_id="false" Show_Val="true" Pos="260,0" rotation="0" hflip="1" vflip="1" label="Capacitor-23" idLabPos="-16,-24" labelrot="0" valLabPos="-16,6" valLabRot="0" Capacitance="100 nF" Resistance="1 µΩ" InitVolt="0 V" ReaStep="0 ns" />
+
+<item itemtype="Fixed Voltage" CircId="Fixed Voltage-24" mainComp="false" ShowProp="Voltage" Show_id="false" Show_Val="true" Pos="140,-120" rotation="0" hflip="1" vflip="1" label="Fixed Voltage-24" idLabPos="-64,-24" labelrot="0" valLabPos="-16,8" valLabRot="0" Voltage="3 V" Out="true" />
+
+<item itemtype="Fixed Voltage" CircId="Fixed Voltage-26" mainComp="false" ShowProp="Voltage" Show_id="false" Show_Val="true" Pos="256,-60" rotation="0" hflip="1" vflip="1" label="Fixed Voltage-26" idLabPos="-64,-24" labelrot="0" valLabPos="-16,8" valLabRot="0" Voltage="5 V" Out="true" />
+
+<item itemtype="Connector" uid="Connector-23" startpinid="Ssd1306-2-PinSck" endpinid="mega32-1-PORTC0" pointList="-132,104,-132,144,204,144,204,88" />
+
+<item itemtype="Connector" uid="Connector-24" startpinid="Ssd1306-2-PinSda" endpinid="mega32-1-PORTC1" pointList="-124,104,-124,128,224,128,224,80,204,80" />
+
+<item itemtype="Connector" uid="Connector-32" startpinid="mega32-1-RST" endpinid="Resistor-18-rPin" pointList="140,8,116,8" />
+
+<item itemtype="Connector" uid="Connector-33" startpinid="Resistor-18-lPin" endpinid="Fixed Voltage-12-outnod" pointList="84,8,76,8" />
+
+<item itemtype="Connector" uid="Connector-41" startpinid="mega32-1-PORTV1" endpinid="Capacitor-23-lPin" pointList="204,8,244,8,244,0" />
+
+<item itemtype="Connector" uid="Connector-42" startpinid="Capacitor-23-rPin" endpinid="Ground-22-Gnd" pointList="276,0,276,24,264,24,264,40" />
+
+<item itemtype="Connector" uid="Connector-45" startpinid="mega32-1-PORTV0" endpinid="Fixed Voltage-26-outnod" pointList="204,24,296,24,296,-60,272,-60" />
+
+<item itemtype="Connector" uid="Connector-46" startpinid="Voltage Source-9-outPin" endpinid="mega32-1-PORTA0" pointList="48,-80,204,-80,204,-56" />
+
+</circuit>
