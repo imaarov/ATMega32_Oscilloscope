@@ -18,7 +18,7 @@
 #include <avr/io.h>
 #include <util/delay.h>
 
-#include "lcd_driver.h"
+#include "drivers/lcd_driver.h"
 
 #define VREF 5U
 #define SAMPLE_DEPTH 1024
