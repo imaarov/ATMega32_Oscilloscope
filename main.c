@@ -14,6 +14,7 @@
 #endif
 
 #include <stdint.h>
+#include <stdlib.h>
 #include <util/delay.h>
 
 #include "drivers/adc_driver.h"
@@ -80,16 +81,100 @@ static void draw_pixel(uint8_t x, uint8_t y)
 /* Graphics primitives - YOUR IMPLEMENTATION                                  */
 /* -------------------------------------------------------------------------- */
 
+static void draw_lineV(uint8_t x0, uint8_t y0,
+                      uint8_t x1, uint8_t y1)
+{
+    // Bresenham's Line Algorithm
+
+    if (y0 > y1)
+    {
+        uint8_t tempx0 = x0;
+        uint8_t tempy0 = y0;
+        x0 = x1;
+        x1 = tempx0;
+
+        y0 = y1;
+        y1 = tempy0;
+    }
+
+    int16_t dx_signed = (int16_t)x1 - x0;
+    int8_t direction = dx_signed < 0 ? -1 : 1;
+
+    int16_t dx = abs(dx_signed);
+    int16_t dy = y1 - y0;
+
+    if (dy != 0)
+    {
+        int16_t x = x0;
+        int16_t p = 2 * dx - dy;
+
+        for (uint16_t i = 0; i < dy + 1; i++)
+        {
+            draw_pixel(x, y0 + i);
+
+            if (p >= 0)
+            {
+                x += direction;
+                p = p - 2 * dy;
+            }
+            p = p + 2 * dx;
+        }
+    }
+}
+static void draw_lineH(uint8_t x0, uint8_t y0,
+                      uint8_t x1, uint8_t y1)
+{
+    // Bresenham's Line Algorithm
+
+    if (x0 > x1)
+    {
+        uint8_t tempx0 = x0;
+        uint8_t tempy0 = y0;
+        x0 = x1;
+        x1 = tempx0;
+
+        y0 = y1;
+        y1 = tempy0;
+    }
+
+    int16_t dx = x1 - x0;
+    int16_t dy_signed = (int16_t)y1 - y0;
+
+    int8_t direction = dy_signed < 0 ? -1 : 1;
+    int16_t dy = abs(dy_signed);
+
+    if (dx != 0)
+    {
+        int16_t y = y0;
+        int16_t p = 2 * dy - dx;
+
+        for (uint16_t i = 0; i < dx + 1; i++)
+        {
+            draw_pixel(x0 + i, y);
+
+            if (p >= 0)
+            {
+                y += direction;
+                p = p - 2 * dx;
+            }
+            p = p + 2 * dy;
+        }
+    }
+}
+
 static void draw_line(uint8_t x0, uint8_t y0,
                       uint8_t x1, uint8_t y1)
 {
-    /* TODO: Draw a line between the two points using draw_pixel(). */
-    (void)x0;
-    (void)y0;
-    (void)x1;
-    (void)y1;
+    if (x0 == x1 && y0 == y1)
+    {
+        draw_pixel(x0, y0);
+        return;
+    }
+    if (abs(x1 - x0) > abs(y1 - y0))
+        draw_lineH(x0, y0, x1, y1);
+    else
+        draw_lineV(x0, y0, x1, y1);
 }
-
 static uint8_t map_sample_to_y(uint16_t sample)
 {
     /* TODO: Map an ADC value (0..1023) to a screen Y coordinate (0..63). */
@@ -120,7 +205,6 @@ static void draw_waveform(void)
     (void)samples;
 }
 
-
 /* -------------------------------------------------------------------------- */
 /* Main                                                                       */
 /* -------------------------------------------------------------------------- */
@@ -134,7 +218,7 @@ int main(void)
     draw_pixel(127, 63);
     lcd_flush(framebuffer);
 
-    _delay_ms(4000);
+    _delay_ms(2000);
 
     clear_framebuffer();
     lcd_flush(framebuffer);
