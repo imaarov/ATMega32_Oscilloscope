@@ -1,13 +1,13 @@
 /**
  * @file lcd_driver.c
  * @author Imaarov
- * @brief Ideally you should have the HAL for this part or use AI for this, the project focus is not making lcd driver, there are lots of driver headers and source you can use, this is one of them
- * @version 0.1
- * @date 2026-12-04
- * 
- * @copyright Copyright (c) 2026
- * 
+ * @brief Minimal SSD1306 driver for ATmega32 using hardware TWI.
+ *
+ * This file owns the SSD1306/TWI communication only.
+ * The application owns and draws into its framebuffer, then passes
+ * that framebuffer to lcd_flush().
  */
+
 #ifndef F_CPU
 #define F_CPU 16000000UL
 #endif
@@ -15,64 +15,73 @@
 #include <avr/io.h>
 #include <util/delay.h>
 #include <stdint.h>
+
 #include "lcd_driver.h"
 
-/* SimulIDE SSD1306 default address: decimal 62 = 0x3E */
-#define SSD1306_ADDR  0x3C
-#define OLED_COLUMNS  16
-#define OLED_PAGES    8
-
-#define OLED_SLA_W    (SSD1306_ADDR << 1)
+/* SSD1306 configuration for a 128x64 display. */
+#define SSD1306_ADDR    0x3C
+#define OLED_COLUMNS    16U       /* 16 text cells, 8 pixels each */
+#define OLED_PAGES      8U        /* 8 pages, 8 pixels high each */
+#define OLED_WIDTH      (OLED_COLUMNS * 8U)
+#define OLED_SLA_W      (SSD1306_ADDR << 1)
 
 static uint8_t cursor_x = 0;
 
 
+/* -------------------------------------------------------------------------- */
+/* TWI / I2C low-level functions                                              */
+/* -------------------------------------------------------------------------- */
 
 static void twi_init(void)
 {
-    /* PC0 = SCL, PC1 = SDA */
-    DDRC &= ~((1 << PC0) | (1 << PC1));
+    /* ATmega32 TWI pins: PC0 = SCL, PC1 = SDA. */
+    DDRC &= (uint8_t)~(_BV(PC0) | _BV(PC1));
 
-    /* enable internal pull-ups */
-    PORTC |= (1 << PC0) | (1 << PC1);
+    /* Enable internal pull-ups. External pull-ups may also be required. */
+    PORTC |= _BV(PC0) | _BV(PC1);
 
-    /* TWI clock = 100 kHz when F_CPU = 16 MHz */
+    /* TWI clock = 100 kHz when F_CPU = 16 MHz and prescaler = 1. */
     TWSR = 0x00;
     TWBR = (uint8_t)((F_CPU / 100000UL - 16UL) / 2UL);
 
-    TWCR = (1 << TWEN);
+    TWCR = _BV(TWEN);
 }
 
 static void twi_start(void)
 {
-    TWCR = (1 << TWINT) | (1 << TWSTA) | (1 << TWEN);
+    TWCR = _BV(TWINT) | _BV(TWSTA) | _BV(TWEN);
 
-    while (!(TWCR & (1 << TWINT)))
+    while (!(TWCR & _BV(TWINT)))
     {
+        /* Wait for START condition transmission to complete. */
     }
 }
 
 static void twi_write(uint8_t data)
 {
     TWDR = data;
-    TWCR = (1 << TWINT) | (1 << TWEN);
+    TWCR = _BV(TWINT) | _BV(TWEN);
 
-    while (!(TWCR & (1 << TWINT)))
+    while (!(TWCR & _BV(TWINT)))
     {
+        /* Wait for byte transmission to complete. */
     }
 }
 
 static void twi_stop(void)
 {
-    TWCR = (1 << TWINT) | (1 << TWEN) | (1 << TWSTO);
+    TWCR = _BV(TWINT) | _BV(TWEN) | _BV(TWSTO);
 
-    while (TWCR & (1 << TWSTO))
+    while (TWCR & _BV(TWSTO))
     {
+        /* Wait until STOP has been sent. */
     }
 }
 
 
-/* ---------- SSD1306 commands ---------- */
+/* -------------------------------------------------------------------------- */
+/* SSD1306 command and addressing helpers                                    */
+/* -------------------------------------------------------------------------- */
 
 static void oled_commands(const uint8_t *commands, uint8_t count)
 {
@@ -80,7 +89,7 @@ static void oled_commands(const uint8_t *commands, uint8_t count)
 
     twi_start();
     twi_write(OLED_SLA_W);
-    twi_write(0x00);             /* Command control byte */
+    twi_write(0x00); /* SSD1306 control byte: following bytes are commands. */
 
     for (i = 0; i < count; i++)
     {
@@ -90,36 +99,39 @@ static void oled_commands(const uint8_t *commands, uint8_t count)
     twi_stop();
 }
 
-/*
- * Each text row uses one 8-pixel-high OLED page.
- * x is a text column (0..15), y is a page (0..7).
- */
-static void oled_set_position(uint8_t x, uint8_t y)
+/* Set a pixel column (0..127) and page (0..7) in page-addressing mode. */
+static void oled_set_pixel_position(uint8_t column, uint8_t page)
 {
-    uint8_t column = x * 8;
     uint8_t commands[3];
 
-    commands[0] = 0xB0 | (y & 0x07);
-    commands[1] = 0x00 | (column & 0x0F);
-    commands[2] = 0x10 | ((column >> 4) & 0x0F);
+    commands[0] = (uint8_t)(0xB0 | (page & 0x07));
+    commands[1] = (uint8_t)(0x00 | (column & 0x0F));
+    commands[2] = (uint8_t)(0x10 | ((column >> 4) & 0x0F));
 
     oled_commands(commands, 3);
 }
 
+/* Text coordinates use 8-pixel-wide cells, not individual pixels. */
+static void oled_set_text_position(uint8_t x, uint8_t page)
+{
+    oled_set_pixel_position((uint8_t)(x * 8U), page);
+}
+
+/* Clear the physical display directly; no application framebuffer is used. */
 static void oled_clear(void)
 {
     uint8_t page;
-    uint8_t i;
+    uint8_t column;
 
     for (page = 0; page < OLED_PAGES; page++)
     {
-        oled_set_position(0, page);
+        oled_set_pixel_position(0, page);
 
         twi_start();
         twi_write(OLED_SLA_W);
-        twi_write(0x40);         /* Display data control byte */
+        twi_write(0x40); /* SSD1306 control byte: following bytes are data. */
 
-        for (i = 0; i < 128; i++)
+        for (column = 0; column < OLED_WIDTH; column++)
         {
             twi_write(0x00);
         }
@@ -128,13 +140,15 @@ static void oled_clear(void)
     }
 
     cursor_x = 0;
-    oled_set_position(0, 0);
+    oled_set_text_position(0, 0);
 }
 
 
-/* ---------- Small 5x7 font ---------- */
+/* -------------------------------------------------------------------------- */
+/* Small 5x7 font                                                             */
+/* -------------------------------------------------------------------------- */
 
-/* Only the characters used by your current game are included. */
+/* Only the characters used by the original text interface are included. */
 
 static const uint8_t f_space[5] = {
     0x00, 0x00, 0x00, 0x00, 0x00
@@ -208,10 +222,21 @@ static const uint8_t f_y[5] = {
     0x0C, 0x50, 0x50, 0x50, 0x3C
 };
 
-static const uint8_t f_right[5] = { 0x08, 0x08, 0x2A, 0x1C, 0x08 };  /* → */
-static const uint8_t f_left[5]  = { 0x08, 0x1C, 0x2A, 0x08, 0x08 };  /* ← */
-static const uint8_t f_up[5]    = { 0x04, 0x02, 0x7F, 0x02, 0x04 };  /* ↑ */
-static const uint8_t f_down[5]  = { 0x10, 0x20, 0x7F, 0x20, 0x10 };  /* ↓ */
+static const uint8_t f_right[5] = {
+    0x08, 0x08, 0x2A, 0x1C, 0x08
+};
+
+static const uint8_t f_left[5] = {
+    0x08, 0x1C, 0x2A, 0x08, 0x08
+};
+
+static const uint8_t f_up[5] = {
+    0x04, 0x02, 0x7F, 0x02, 0x04
+};
+
+static const uint8_t f_down[5] = {
+    0x10, 0x20, 0x7F, 0x20, 0x10
+};
 
 static const uint8_t f_0[5] = {0x3E, 0x51, 0x49, 0x45, 0x3E};
 static const uint8_t f_1[5] = {0x00, 0x42, 0x7F, 0x40, 0x00};
@@ -252,11 +277,13 @@ static const uint8_t *font_get(char c)
         case 's': return f_s;
         case 't': return f_t;
         case 'y': return f_y;
+
         case '>': return f_right;
         case '<': return f_left;
         case 'v': return f_down;
         case '^': return f_up;
         case '*': return f_asterisk;
+
         case '0': return f_0;
         case '1': return f_1;
         case '2': return f_2;
@@ -273,23 +300,25 @@ static const uint8_t *font_get(char c)
 }
 
 
-/* ---------- LCD-compatible functions ---------- */
+/* -------------------------------------------------------------------------- */
+/* Public LCD-compatible API                                                  */
+/* -------------------------------------------------------------------------- */
 
 void lcd_init(void)
 {
     static const uint8_t init_commands[] = {
         0xAE,             /* Display OFF */
-        0xD5, 0x80,       /* Clock */
+        0xD5, 0x80,       /* Display clock */
         0xA8, 0x3F,       /* Multiplex ratio: 64 rows */
         0xD3, 0x00,       /* Display offset */
-        0x40,             /* Start line */
+        0x40,             /* Display start line */
         0x8D, 0x14,       /* Charge pump */
         0x20, 0x02,       /* Page addressing mode */
         0xA1,             /* Segment remap */
         0xC8,             /* COM scan direction */
         0xDA, 0x12,       /* COM pin configuration */
         0x81, 0x7F,       /* Contrast */
-        0xD9, 0xF1,       /* Pre-charge */
+        0xD9, 0xF1,       /* Pre-charge period */
         0xDB, 0x40,       /* VCOMH level */
         0xA4,             /* Display follows RAM */
         0xA6,             /* Normal display */
@@ -300,26 +329,23 @@ void lcd_init(void)
 
     twi_init();
 
-    oled_commands(
-        init_commands,
-        (uint8_t)sizeof(init_commands)
-    );
+    oled_commands(init_commands, (uint8_t)sizeof(init_commands));
 
     _delay_ms(10);
 
-    lcd_cmd(0x01);
+    lcd_cmd(0x01); /* Clear display. */
 }
 
 void lcd_cmd(uint8_t c)
 {
-    if (c == 0x01)           /* Keep existing LCD clear calls */
+    if (c == 0x01) /* Clear display. */
     {
         oled_clear();
     }
-    else if (c == 0x02)      /* Home */
+    else if (c == 0x02) /* Return home. */
     {
         cursor_x = 0;
-        oled_set_position(0, 0);
+        oled_set_text_position(0, 0);
     }
     else
     {
@@ -331,16 +357,16 @@ void lcd_gotoxy(uint8_t x, uint8_t y)
 {
     if (x >= OLED_COLUMNS)
     {
-        x = OLED_COLUMNS - 1;
+        x = OLED_COLUMNS - 1U;
     }
 
     if (y >= OLED_PAGES)
     {
-        y = OLED_PAGES - 1;
+        y = OLED_PAGES - 1U;
     }
 
     cursor_x = x;
-    oled_set_position(x, y);
+    oled_set_text_position(x, y);
 }
 
 void lcd_puts(const char *s)
@@ -348,26 +374,26 @@ void lcd_puts(const char *s)
     uint8_t i;
     const uint8_t *glyph;
 
-    if (s == 0 || cursor_x >= OLED_COLUMNS)
+    if ((s == 0) || (cursor_x >= OLED_COLUMNS))
     {
         return;
     }
 
     twi_start();
     twi_write(OLED_SLA_W);
-    twi_write(0x40);         /* Display data */
+    twi_write(0x40); /* Following bytes are display data. */
 
-    while (*s && cursor_x < OLED_COLUMNS)
+    while ((*s != '\0') && (cursor_x < OLED_COLUMNS))
     {
         glyph = font_get(*s++);
 
-        /* Five character columns */
+        /* Five glyph columns. */
         for (i = 0; i < 5; i++)
         {
             twi_write(glyph[i]);
         }
 
-        /* Three blank columns: each text cell is 8 pixels wide */
+        /* Three blank columns: each text cell is eight pixels wide. */
         twi_write(0x00);
         twi_write(0x00);
         twi_write(0x00);
@@ -378,3 +404,35 @@ void lcd_puts(const char *s)
     twi_stop();
 }
 
+/*
+ * Transfer an application-owned 128x64 framebuffer to the OLED.
+ * The framebuffer uses SSD1306 page layout: 128 bytes per page,
+ * with each byte representing eight vertical pixels.
+ */
+void lcd_flush(const uint8_t *buffer)
+{
+    uint8_t page;
+    uint8_t column;
+
+    if (buffer == 0)
+    {
+        return;
+    }
+
+    for (page = 0; page < OLED_PAGES; page++)
+    {
+        oled_set_pixel_position(0, page);
+
+        twi_start();
+        twi_write(OLED_SLA_W);
+        twi_write(0x40); /* Following bytes are display data. */
+
+        for (column = 0; column < OLED_WIDTH; column++)
+        {
+            uint16_t index = (uint16_t)page * OLED_WIDTH + column;
+            twi_write(buffer[index]);
+        }
+
+        twi_stop();
+    }
+}

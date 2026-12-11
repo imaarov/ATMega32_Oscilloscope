@@ -1,84 +1,147 @@
 /**
  * @file main.c
- * @author Imaarov
- * @brief A super basic Oscilloscope with ATMega32
- *  built with simulIDE in GNU/Linux just for the project of university
- * @version 0.1
- * @date 2026-12-04
- * 
- * @copyright Copyright (c) 2026
- * 
+ * @brief ATmega32 oscilloscope application.
+ *
+ * Hardware access is provided by adc_driver and lcd_driver.
+ * The application owns the sample array and the graphics framebuffer.
+ *
+ * TODO sections below are intentionally left for the application author:
+ * framebuffer operations, coordinate mapping, grid and waveform drawing.
  */
-#include <stdint.h>
 
 #ifndef F_CPU
 #define F_CPU 16000000UL
 #endif
 
-#include <avr/io.h>
+#include <stdint.h>
 #include <util/delay.h>
 
+#include "drivers/adc_driver.h"
 #include "drivers/lcd_driver.h"
 
-#define VREF 5U
-#define SAMPLE_DEPTH 1024
+#define SAMPLE_COUNT          128U
+#define SAMPLE_DELAY_US       150U
 
-static void adc_init(void)
+/* Raw 10-bit ADC readings: valid range is 0..1023. */
+static uint16_t samples[SAMPLE_COUNT];
+
+/* SSD1306 page-layout framebuffer: 128 * 64 / 8 = 1024 bytes. */
+static uint8_t framebuffer[LCD_BUFFER_SIZE];
+
+
+/* -------------------------------------------------------------------------- */
+/* Data acquisition                                                           */
+/* -------------------------------------------------------------------------- */
+
+static void acquire_samples(void)
 {
-    /* PA0 = ADC0 */
-    DDRA &= ~_BV(PA0);
-    PORTA &= ~_BV(PA0);
+    uint8_t i;
 
-    /* AVCC reference, ADC0 */
-    ADMUX = _BV(REFS0);
-
-    /* enable ADC, prescaler = 128 */
-    ADCSRA =
-        _BV(ADEN) |
-        _BV(ADPS2) |
-        _BV(ADPS1) |
-        _BV(ADPS0);
-}
-
-static uint16_t adc_read(void)
-{
-    /* start*/
-    ADCSRA |= _BV(ADSC);
-
-    /* wit until conversion completes */
-    while (ADCSRA & _BV(ADSC))
+    for (i = 0; i < SAMPLE_COUNT; i++)
     {
+        samples[i] = adc_read();
+
+        /*
+         * This is a delay AFTER each conversion, not the complete sample
+         * period. At 16 MHz with ADC prescaler 128, a normal conversion
+         * takes about 104 us, so the approximate sample period is 254 us.
+         * This is an initial, simple sampling method; it is not a precision
+         * timer-driven sampler.
+         */
+        _delay_us(SAMPLE_DELAY_US);
     }
-
-    return ADC;
 }
 
-static void display_adc(uint16_t value)
+
+/* -------------------------------------------------------------------------- */
+/* Framebuffer operations - YOUR IMPLEMENTATION                               */
+/* -------------------------------------------------------------------------- */
+
+static void clear_framebuffer(void)
 {
-    char text[5];
-
-    text[0] = '0' + value / 1000;
-    text[1] = '0' + (value / 100) % 10;
-    text[2] = '0' + (value / 10) % 10;
-    text[3] = '0' + value % 10;
-    text[4] = '\0';
-
-    lcd_gotoxy(0, 0);
-    lcd_puts(text);
+    /* TODO: Set every byte in framebuffer[] to zero. */
+    for (uint16_t i = 0; i < LCD_BUFFER_SIZE; i++)
+        framebuffer[i] = 0x00;
 }
+
+static void draw_pixel(uint8_t x, uint8_t y)
+{
+    if (x >= LCD_WIDTH || y >= LCD_HEIGHT)
+        return;
+    uint8_t page  = y / 8;
+    uint8_t bit   = y % 8;
+    uint16_t index = (page * 128) + x;
+
+    framebuffer[index] |= (1U << bit);
+}
+
+
+/* -------------------------------------------------------------------------- */
+/* Graphics primitives - YOUR IMPLEMENTATION                                  */
+/* -------------------------------------------------------------------------- */
+
+static void draw_line(uint8_t x0, uint8_t y0,
+                      uint8_t x1, uint8_t y1)
+{
+    /* TODO: Draw a line between the two points using draw_pixel(). */
+    (void)x0;
+    (void)y0;
+    (void)x1;
+    (void)y1;
+}
+
+static uint8_t map_sample_to_y(uint16_t sample)
+{
+    /* TODO: Map an ADC value (0..1023) to a screen Y coordinate (0..63). */
+    (void)sample;
+    return 0;
+}
+
+static void draw_grid(void)
+{
+    /* TODO: Draw the oscilloscope grid into framebuffer[]. */
+    (void)draw_pixel; /* Keep the primitive available for your implementation. */
+}
+
+static void draw_waveform(void)
+{
+    /*
+     * TODO:
+     * 1. Convert samples[0] to its Y coordinate.
+     * 2. Visit the remaining samples.
+     * 3. Map each ADC value to a Y coordinate.
+     * 4. Connect consecutive samples with draw_line().
+     *
+     * The sample index can be used as the X coordinate because there are
+     * 128 samples and 128 horizontal display pixels.
+     */
+    (void)draw_line;
+    (void)map_sample_to_y;
+    (void)samples;
+}
+
+
+/* -------------------------------------------------------------------------- */
+/* Main                                                                       */
+/* -------------------------------------------------------------------------- */
 
 int main(void)
 {
-    lcd_init();
-
     adc_init();
+    lcd_init();
+    draw_pixel(64, 32);
+    draw_pixel(0, 0);
+    draw_pixel(127, 63);
+    lcd_flush(framebuffer);
+
+    _delay_ms(4000);
+
+    clear_framebuffer();
+    lcd_flush(framebuffer);
 
     while (1)
     {
-        uint16_t value = adc_read();
-
-        display_adc(((value * VREF) / SAMPLE_DEPTH));
-
-        _delay_ms(100);
     }
+
+    return 0;
 }
