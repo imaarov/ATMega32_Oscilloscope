@@ -177,9 +177,8 @@ static void draw_line(uint8_t x0, uint8_t y0,
 }
 static uint8_t map_sample_to_y(uint16_t sample)
 {
-    /* TODO: Map an ADC value (0..1023) to a screen Y coordinate (0..63). */
-    (void)sample;
-    return 0;
+    uint16_t scaled = (sample * 63) / 1023;
+    return 63 - scaled;
 }
 
 static void draw_grid(void)
@@ -190,41 +189,38 @@ static void draw_grid(void)
 
 static void draw_waveform(void)
 {
-    /*
-     * TODO:
-     * 1. Convert samples[0] to its Y coordinate.
-     * 2. Visit the remaining samples.
-     * 3. Map each ADC value to a Y coordinate.
-     * 4. Connect consecutive samples with draw_line().
-     *
-     * The sample index can be used as the X coordinate because there are
-     * 128 samples and 128 horizontal display pixels.
-     */
-    (void)draw_line;
-    (void)map_sample_to_y;
-    (void)samples;
+    uint8_t prev_y, curr_y;
+
+    prev_y = map_sample_to_y(samples[0]);
+
+    for (uint16_t i = 1; i < SAMPLE_COUNT; i++)
+    {
+        curr_y = map_sample_to_y(samples[i]);
+
+        draw_line(i - 1, prev_y, i, curr_y);
+
+        prev_y = curr_y;
+    }
 }
 
-/* -------------------------------------------------------------------------- */
-/* Main                                                                       */
-/* -------------------------------------------------------------------------- */
 
 int main(void)
 {
     adc_init();
     lcd_init();
-    draw_pixel(64, 32);
-    draw_pixel(0, 0);
-    draw_pixel(127, 63);
-    lcd_flush(framebuffer);
-
-    _delay_ms(2000);
 
     clear_framebuffer();
     lcd_flush(framebuffer);
 
     while (1)
     {
+        acquire_samples();
+
+        clear_framebuffer();
+
+        draw_waveform();
+
+        lcd_flush(framebuffer);
     }
 
     return 0;
