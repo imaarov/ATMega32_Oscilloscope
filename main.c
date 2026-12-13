@@ -16,14 +16,13 @@
 #include <stdint.h>
 #include <util/atomic.h>
 
-#include "drivers/lcd_driver.h"
 #include "drivers/graphic_driver.h"
+#include "drivers/lcd_driver.h"
 
 #define TIMER0_COMPARE_VALUE 61U
 
 #define TRIGGER_LEVEL     512U
 #define TRIGGER_ARM_LEVEL 508U
-
 
 static volatile uint8_t sample_count    = 0;
 static volatile uint8_t trigger_armed   = 0;
@@ -34,7 +33,8 @@ extern uint8_t framebuffer[LCD_BUFFER_SIZE];
 extern volatile uint16_t samples[SAMPLE_COUNT];
 
 /* timer */
-static void timer0_init(void) {
+static void timer0_init(void)
+{
     TCCR0 = 0;
     OCR0  = TIMER0_COMPARE_VALUE;
     TCNT0 = 0;
@@ -43,7 +43,8 @@ static void timer0_init(void) {
     TIFR = _BV(OCF0);
 }
 
-static void timer0_start(void) {
+static void timer0_start(void)
+{
     TCNT0 = 0;
     TIFR  = _BV(OCF0);
 
@@ -54,7 +55,8 @@ static void timer0_stop(void) { TCCR0 &= ~(_BV(CS02) | _BV(CS01) | _BV(CS00)); }
 
 /* adc */
 
-static void adc_init(void) {
+static void adc_init(void)
+{
     DDRA &= ~_BV(PA0);
     PORTA &= ~_BV(PA0);
 
@@ -74,7 +76,8 @@ static void adc_init(void) {
 
 /* timer interrupt: start an adc conversion */
 
-ISR(TIMER0_COMP_vect) {
+ISR(TIMER0_COMP_vect)
+{
     if (!(ADCSRA & _BV(ADSC))) {
         ADCSRA |= _BV(ADSC);
     }
@@ -82,7 +85,8 @@ ISR(TIMER0_COMP_vect) {
 
 /* adc interrupt: trigger and acquire */
 
-ISR(ADC_vect) {
+ISR(ADC_vect)
+{
     uint16_t value = ADC;
 
     if (!capture_started) {
@@ -112,8 +116,10 @@ ISR(ADC_vect) {
 
 /* acquisition */
 
-static void start_capture(void) {
-    ATOMIC_BLOCK(ATOMIC_RESTORESTATE) {
+static void start_capture(void)
+{
+    ATOMIC_BLOCK(ATOMIC_RESTORESTATE)
+    {
         sample_count    = 0;
         trigger_armed   = 0;
         capture_started = 0;
@@ -124,7 +130,8 @@ static void start_capture(void) {
 }
 
 /* main */
-int main(void) {
+int main(void)
+{
     lcd_init();
 
     clear_framebuffer();
@@ -141,10 +148,11 @@ int main(void) {
         if (capture_ready) {
             clear_framebuffer();
 
-            //TODO maybe add a grid to this
+            // TODO maybe add a grid to this
             draw_waveform();
 
-            //TODO maybe i should make the framebuffer local and dont able to deal with this in application level?
+            // TODO maybe i should make the framebuffer local and dont able to deal with this in
+            // application level?
             lcd_flush(framebuffer);
 
             start_capture();
