@@ -8,26 +8,37 @@
 
 #include <avr/io.h>
 
+
 void adc_init(void)
 {
-    /* PA0 / ADC0 as input, pull-up disabled */
+    /* PA0 / ADC0 */
     DDRA &= ~_BV(PA0);
     PORTA &= ~_BV(PA0);
 
-    /* AVCC reference, ADC0, right-adjusted result */
+    /* AVCC reference, ADC0 */
     ADMUX = _BV(REFS0);
 
-    /*
-     * Enable ADC.
-     * Prescaler = 128.
-     *
-     * ADC clock = 16MHz / 128 = 125kHz.
-     */
+    /* Timer0 Compare Match: ADTS = 011 */
+    SFIOR =
+    (SFIOR & ~(
+        _BV(ADTS2) |
+        _BV(ADTS1) |
+        _BV(ADTS0)
+    )) |
+    _BV(ADTS1) |
+    _BV(ADTS0);
+
+    /* Enable ADC, auto-trigger, interrupt, prescaler 128 */
     ADCSRA =
     _BV(ADEN)  |
+    _BV(ADATE) |
+    _BV(ADIE)  |
     _BV(ADPS2) |
     _BV(ADPS1) |
     _BV(ADPS0);
+
+    /* Start the initial conversion */
+    ADCSRA |= _BV(ADSC);
 }
 
 uint16_t adc_read(void)

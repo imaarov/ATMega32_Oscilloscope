@@ -1,226 +1,154 @@
 /**
  * @file main.c
- * @brief ATmega32 oscilloscope application.
+ * @author Imaarov
+ * @brief ATmega32 16MHz oscilloscope application.
  *
  * Hardware access is provided by adc_driver and lcd_driver.
  * The application owns the sample array and the graphics framebuffer.
  *
- * TODO sections below are intentionally left for the application author:
- * framebuffer operations, coordinate mapping, grid and waveform drawing.
  */
-
 #ifndef F_CPU
 #define F_CPU 16000000UL
 #endif
 
+#include <avr/interrupt.h>
+#include <avr/io.h>
 #include <stdint.h>
-#include <stdlib.h>
-#include <util/delay.h>
+#include <util/atomic.h>
 
-#include "drivers/adc_driver.h"
 #include "drivers/lcd_driver.h"
+#include "drivers/graphic_driver.h"
 
-#define SAMPLE_COUNT          128U
-#define SAMPLE_DELAY_US       150U
+#define TIMER0_COMPARE_VALUE 61U
 
-/* Raw 10-bit ADC readings: valid range is 0..1023. */
-static uint16_t samples[SAMPLE_COUNT];
-
-/* SSD1306 page-layout framebuffer: 128 * 64 / 8 = 1024 bytes. */
-static uint8_t framebuffer[LCD_BUFFER_SIZE];
+#define TRIGGER_LEVEL     512U
+#define TRIGGER_ARM_LEVEL 508U
 
 
-/* -------------------------------------------------------------------------- */
-/* Data acquisition                                                           */
-/* -------------------------------------------------------------------------- */
+static volatile uint8_t sample_count    = 0;
+static volatile uint8_t trigger_armed   = 0;
+static volatile uint8_t capture_started = 0;
+static volatile uint8_t capture_ready   = 0;
 
-static void acquire_samples(void)
-{
-    uint8_t i;
+extern uint8_t framebuffer[LCD_BUFFER_SIZE];
+extern volatile uint16_t samples[SAMPLE_COUNT];
 
-    for (i = 0; i < SAMPLE_COUNT; i++)
-    {
-        samples[i] = adc_read();
+/* timer */
+static void timer0_init(void) {
+    TCCR0 = 0;
+    OCR0  = TIMER0_COMPARE_VALUE;
+    TCNT0 = 0;
 
-        /*
-         * This is a delay AFTER each conversion, not the complete sample
-         * period. At 16 MHz with ADC prescaler 128, a normal conversion
-         * takes about 104 us, so the approximate sample period is 254 us.
-         * This is an initial, simple sampling method; it is not a precision
-         * timer-driven sampler.
-         */
-        _delay_us(SAMPLE_DELAY_US);
+    TIMSK |= _BV(OCIE0);
+    TIFR = _BV(OCF0);
+}
+
+static void timer0_start(void) {
+    TCNT0 = 0;
+    TIFR  = _BV(OCF0);
+
+    TCCR0 = _BV(WGM01) | _BV(CS01) | _BV(CS00);
+}
+
+static void timer0_stop(void) { TCCR0 &= ~(_BV(CS02) | _BV(CS01) | _BV(CS00)); }
+
+/* adc */
+
+static void adc_init(void) {
+    DDRA &= ~_BV(PA0);
+    PORTA &= ~_BV(PA0);
+
+    ADMUX = _BV(REFS0);
+
+    ADCSRA = _BV(ADEN) | _BV(ADPS2) | _BV(ADPS1) | _BV(ADPS0);
+
+    ADCSRA |= _BV(ADSC);
+
+    while (ADCSRA & _BV(ADSC)) {
+    }
+
+    (void)ADC;
+
+    ADCSRA = _BV(ADEN) | _BV(ADIE) | _BV(ADIF) | _BV(ADPS2) | _BV(ADPS1) | _BV(ADPS0);
+}
+
+/* timer interrupt: start an adc conversion */
+
+ISR(TIMER0_COMP_vect) {
+    if (!(ADCSRA & _BV(ADSC))) {
+        ADCSRA |= _BV(ADSC);
     }
 }
 
+/* adc interrupt: trigger and acquire */
 
-/* -------------------------------------------------------------------------- */
-/* Framebuffer operations - YOUR IMPLEMENTATION                               */
-/* -------------------------------------------------------------------------- */
+ISR(ADC_vect) {
+    uint16_t value = ADC;
 
-static void clear_framebuffer(void)
-{
-    /* TODO: Set every byte in framebuffer[] to zero. */
-    for (uint16_t i = 0; i < LCD_BUFFER_SIZE; i++)
-        framebuffer[i] = 0x00;
-}
-
-static void draw_pixel(uint8_t x, uint8_t y)
-{
-    if (x >= LCD_WIDTH || y >= LCD_HEIGHT)
-        return;
-    uint8_t page  = y / 8;
-    uint8_t bit   = y % 8;
-    uint16_t index = (page * 128) + x;
-
-    framebuffer[index] |= (1U << bit);
-}
-
-
-/* -------------------------------------------------------------------------- */
-/* Graphics primitives - YOUR IMPLEMENTATION                                  */
-/* -------------------------------------------------------------------------- */
-
-static void draw_lineV(uint8_t x0, uint8_t y0,
-                      uint8_t x1, uint8_t y1)
-{
-    // Bresenham's Line Algorithm
-
-    if (y0 > y1)
-    {
-        uint8_t tempx0 = x0;
-        uint8_t tempy0 = y0;
-        x0 = x1;
-        x1 = tempx0;
-
-        y0 = y1;
-        y1 = tempy0;
-    }
-
-    int16_t dx_signed = (int16_t)x1 - x0;
-    int8_t direction = dx_signed < 0 ? -1 : 1;
-
-    int16_t dx = abs(dx_signed);
-    int16_t dy = y1 - y0;
-
-    if (dy != 0)
-    {
-        int16_t x = x0;
-        int16_t p = 2 * dx - dy;
-
-        for (uint16_t i = 0; i < dy + 1; i++)
-        {
-            draw_pixel(x, y0 + i);
-
-            if (p >= 0)
-            {
-                x += direction;
-                p = p - 2 * dy;
-            }
-            p = p + 2 * dx;
+    if (!capture_started) {
+        if (value <= TRIGGER_ARM_LEVEL) {
+            trigger_armed = 1;
         }
-    }
-}
-static void draw_lineH(uint8_t x0, uint8_t y0,
-                      uint8_t x1, uint8_t y1)
-{
-    // Bresenham's Line Algorithm
 
-    if (x0 > x1)
-    {
-        uint8_t tempx0 = x0;
-        uint8_t tempy0 = y0;
-        x0 = x1;
-        x1 = tempx0;
+        if (trigger_armed && value >= TRIGGER_LEVEL) {
+            samples[0] = value;
 
-        y0 = y1;
-        y1 = tempy0;
-    }
-
-    int16_t dx = x1 - x0;
-    int16_t dy_signed = (int16_t)y1 - y0;
-
-    int8_t direction = dy_signed < 0 ? -1 : 1;
-    int16_t dy = abs(dy_signed);
-
-    if (dx != 0)
-    {
-        int16_t y = y0;
-        int16_t p = 2 * dy - dx;
-
-        for (uint16_t i = 0; i < dx + 1; i++)
-        {
-            draw_pixel(x0 + i, y);
-
-            if (p >= 0)
-            {
-                y += direction;
-                p = p - 2 * dx;
-            }
-            p = p + 2 * dy;
+            sample_count    = 1;
+            capture_started = 1;
+            trigger_armed   = 0;
         }
-    }
-}
 
-static void draw_line(uint8_t x0, uint8_t y0,
-                      uint8_t x1, uint8_t y1)
-{
-    if (x0 == x1 && y0 == y1)
-    {
-        draw_pixel(x0, y0);
         return;
     }
-    if (abs(x1 - x0) > abs(y1 - y0))
-        draw_lineH(x0, y0, x1, y1);
-    else
-        draw_lineV(x0, y0, x1, y1);
-}
-static uint8_t map_sample_to_y(uint16_t sample)
-{
-    uint16_t scaled = (sample * 63) / 1023;
-    return 63 - scaled;
-}
 
-static void draw_grid(void)
-{
-    /* TODO: Draw the oscilloscope grid into framebuffer[]. */
-    (void)draw_pixel; /* Keep the primitive available for your implementation. */
-}
+    samples[sample_count] = value;
+    sample_count++;
 
-static void draw_waveform(void)
-{
-    uint8_t prev_y, curr_y;
-
-    prev_y = map_sample_to_y(samples[0]);
-
-    for (uint16_t i = 1; i < SAMPLE_COUNT; i++)
-    {
-        curr_y = map_sample_to_y(samples[i]);
-
-        draw_line(i - 1, prev_y, i, curr_y);
-
-        prev_y = curr_y;
+    if (sample_count >= SAMPLE_COUNT) {
+        timer0_stop();
+        capture_ready = 1;
     }
 }
 
+/* acquisition */
 
-int main(void)
-{
-    adc_init();
+static void start_capture(void) {
+    ATOMIC_BLOCK(ATOMIC_RESTORESTATE) {
+        sample_count    = 0;
+        trigger_armed   = 0;
+        capture_started = 0;
+        capture_ready   = 0;
+
+        timer0_start();
+    }
+}
+
+/* main */
+int main(void) {
     lcd_init();
 
     clear_framebuffer();
     lcd_flush(framebuffer);
 
-    while (1)
-    {
-        acquire_samples();
+    timer0_init();
+    adc_init();
 
-        clear_framebuffer();
+    sei();
 
-        draw_waveform();
+    start_capture();
 
-        lcd_flush(framebuffer);
+    while (1) {
+        if (capture_ready) {
+            clear_framebuffer();
+
+            //TODO maybe add a grid to this
+            draw_waveform();
+
+            //TODO maybe i should make the framebuffer local and dont able to deal with this in application level?
+            lcd_flush(framebuffer);
+
+            start_capture();
+        }
     }
 
     return 0;
