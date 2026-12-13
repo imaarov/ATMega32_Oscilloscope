@@ -66,7 +66,8 @@ static void adc_init(void)
 
     ADCSRA |= _BV(ADSC);
 
-    while (ADCSRA & _BV(ADSC)) {
+    while (ADCSRA & _BV(ADSC))
+    {
     }
 
     (void)ADC;
@@ -78,7 +79,8 @@ static void adc_init(void)
 
 ISR(TIMER0_COMP_vect)
 {
-    if (!(ADCSRA & _BV(ADSC))) {
+    if (!(ADCSRA & _BV(ADSC)))
+    {
         ADCSRA |= _BV(ADSC);
     }
 }
@@ -89,12 +91,15 @@ ISR(ADC_vect)
 {
     uint16_t value = ADC;
 
-    if (!capture_started) {
-        if (value <= TRIGGER_ARM_LEVEL) {
+    if (!capture_started)
+    {
+        if (value <= TRIGGER_ARM_LEVEL)
+        {
             trigger_armed = 1;
         }
 
-        if (trigger_armed && value >= TRIGGER_LEVEL) {
+        if (trigger_armed && value >= TRIGGER_LEVEL)
+        {
             samples[0] = value;
 
             sample_count    = 1;
@@ -108,7 +113,8 @@ ISR(ADC_vect)
     samples[sample_count] = value;
     sample_count++;
 
-    if (sample_count >= SAMPLE_COUNT) {
+    if (sample_count >= SAMPLE_COUNT)
+    {
         timer0_stop();
         capture_ready = 1;
     }
@@ -144,8 +150,10 @@ int main(void)
 
     start_capture();
 
-    while (1) {
-        if (capture_ready) {
+    while (1)
+    {
+        if (capture_ready)
+        {
             clear_framebuffer();
 
             // TODO maybe add a grid to this
